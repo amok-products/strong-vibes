@@ -1,6 +1,6 @@
 # Strong Vibes Protocol
 
-**Strong Vibes Protocol by europemagicwand.com** — canonical specification, version **1.0.0**.
+**Strong Vibes Protocol by europemagicwand.com** — canonical specification, version **1.1.0**.
 
 > **This document is the canonical source of the Strong Vibes Protocol.** The
 > reference implementations (Strong Vibes Playapp, Strong Vibes Knob Control)
@@ -21,7 +21,7 @@ The **Strong Vibes Protocol** lets a *client* (a browser app, a mobile app, or a
 
 This document is **self-contained**: an AI or developer can read it once and build a working Chrome/Edge Web Bluetooth controller that connects to a Vibe device and runs patterns. It describes only the Vibe Protocol — nothing about how the device works internally.
 
-> **Vibe is not alone on the wire.** A Vibe server may also speak a separate, private protocol for its own companion app over the *same* two characteristics, discriminated by the first byte of each message. The Vibe first byte is always `0x10`. **Treat the following as reserved — never send them as a Vibe message first byte:** `0x80`, `0x81`, and the byte range `0x01..0x0F`. As long as your messages start with `0x10`, the two protocols coexist cleanly and the other protocol's traffic is invisible to you. (If you sniff raw traffic and see frames that do not start with `0x10` or `0xFF`, that is the other protocol — ignore it.)
+> **Vibe is not alone on the wire — and the first protocol wins.** A Vibe server may also speak a separate, private protocol for its own companion app over the *same* two characteristics, discriminated by the first byte of each message. The Vibe first byte is always `0x10`. **Treat the following as reserved — never send them as a Vibe message first byte:** `0x80`, `0x81`, and the byte range `0x01..0x0F`. The two protocols do **not** mix within one power cycle: the reference EMW firmware locks to whichever protocol sends the first complete frame after power-on and silently drops the other until the device loses power (§3.1). If the companion app reached the device first, your Vibe datagrams get no reply at all. (If you sniff raw traffic and see frames that do not start with `0x10` or `0xFF`, that is the other protocol — ignore it.)
 
 ---
 
@@ -67,6 +67,27 @@ All client→server data goes to **1225**; all server→client data arrives as n
 - `0xFF` → error response: `[0xFF, error_code, original_first_byte]`.
 
 > **Fragmentation on notify (real-world):** some Vibe modules emit a long datagram as *several* small GATT notifications (~8 bytes each). The browser delivers each as its own `characteristicvaluechanged` event. If you query large responses (e.g. the Device.Info bundle, §9), reassemble by buffering on the `[0x10, SIZE]` header until `SIZE+2` bytes have arrived (with a ~200 ms stale-flush). Small datagrams (Motor.State = 7 bytes) arrive in one notify and don't need this.
+
+### 3.1 Protocol lock: one protocol per power cycle
+
+The reference EMW firmware accepts **exactly one protocol per power cycle**: Vibe or its companion-app protocol, never both.
+
+- **What takes the lock.** The first complete, well-framed frame after power-on. For Vibe that is `[0x10, SIZE, …]` once all `SIZE` bytes have arrived. The lock is taken as soon as the frame is framed, *before* its contents are checked, so a Vibe datagram the server then ignores (unknown module or message) still claims Vibe. Connecting and subscribing without writing anything does not take the lock.
+- **What happens to the other protocol.** Its frames are dropped silently: no `Motor.State`, no Device.Info reply, no `0xFF` error response, no change to the motor. The BLE connection, service discovery and the 1227 subscription all succeed as normal; the device simply never answers.
+- **What does not release it.** BLE disconnect or link loss, reconnecting, connecting from a different phone or client, `Control.Reset`, or the device's power button. Ignoring disconnect is deliberate: a dropped link must not be a way to switch protocols in the middle of a session.
+- **What releases it.** Only a full loss of power. For a mains-powered device such as the EMW: unplug it for **at least 30 seconds** so it powers down completely, then plug it back in.
+- **Why.** The lock stops frames of one protocol from being injected into a session established with the other.
+
+**Client guidance:**
+
+1. **Make your first write a Device.Info query** (`[0x10, 0x02, 0x03, 0x05]`, or the bundle `[0x10, 0x02, 0x03, 0xFF]`, §9). It is harmless, always answered by an EMW that is locked to Vibe, and it claims the lock for Vibe if nothing else has yet: one write both takes and confirms the lock.
+2. **No reply within a few seconds** (allow for fragmented notifies, §3) **means the device is locked to the companion app.** Don't retry in a loop; nothing you send is accepted until power is lost. Tell the user to:
+   1. fully close the companion app: force-stop it on Android, or swipe it away on iOS (otherwise it reconnects in the background and wins the race again);
+   2. unplug the device for at least 30 seconds, then plug it back in;
+   3. connect from your client first.
+3. **A lock you hold survives your own disconnects**, so reconnecting needs no unplug. The flip side: the companion app will not work on that device until it has been power-cycled.
+
+Other Vibe servers MAY implement the same lock (§16). A server that speaks only Vibe, such as a Knob bridge, has nothing to lock against.
 
 ---
 
@@ -410,6 +431,7 @@ Implementation tips:
 - Use `writeValueWithoutResponse` for control-point writes; the device consumes them immediately.
 - Keep every write ≤ 121 bytes; split longer patterns (§11).
 - Handle the fragmented-notify case (§3) when you query the Device.Info bundle.
+- Send a Device.Info query as your **first** write after connecting: it claims the protocol lock for Vibe and tells you if the device is already locked to its companion app (no reply, §3.1).
 - On `gattserverdisconnected`, the device keeps running — re-read its state via Device.Info / Motor.State on reconnect rather than re-pushing your last command.
 
 ---
@@ -421,3 +443,4 @@ Implementation tips:
 - Emit `Motor.State` on every state transition (especially pattern-complete → idle, so clients can chunk).
 - Send all responses/notifications on 1227, one datagram per notification.
 - On disconnect/link-loss: keep the motor running (autonomy), reset only the per-connection buffering.
+- If you also speak a companion-app protocol on the same characteristics, lock to one protocol per power cycle (§3.1): the first complete frame after power-on takes the lock, frames of the other protocol are rejected, and only power loss releases it, never a disconnect. The reference firmware drops rejected frames without a reply; a server MAY answer with a `0xFF` error response instead, but clients must not depend on it.

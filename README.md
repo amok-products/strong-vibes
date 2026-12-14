@@ -23,7 +23,7 @@ builder kit that gets you from zero to a working app in one prompt.
 
 | Standard | What it defines | Spec | Version |
 |---|---|---|---|
-| **Strong Vibes Protocol** | the open BLE wire protocol — how a client drives motor/vibration patterns over two GATT characteristics | [`protocol/`](protocol/strong-vibes-protocol.md) | 1.0.0 |
+| **Strong Vibes Protocol** | the open BLE wire protocol — how a client drives motor/vibration patterns over two GATT characteristics | [`protocol/`](protocol/strong-vibes-protocol.md) | 1.1.0 |
 | **Strong Vibes Connect** | the mechanical mount interface — a keyed diamond boss + socket clamped with a `1/4"-20` screw | [`connect/`](connect/strong-vibes-connect.md) | 1.0.0 |
 
 The **Strong Vibes Protocol** spec in this repo is **canonical**: reference
