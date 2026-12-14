@@ -38,7 +38,7 @@ CI check flags divergence — so:
    section).
 2. Update `protocol/CHANGELOG.md` and the version string in the spec header in
    the same PR, and regenerate the checksum:
-   `shasum -a 256 protocol/strong-vibes-protocol.md > protocol/strong-vibes-protocol.md.sha256`
+   `(cd protocol && shasum -a 256 strong-vibes-protocol.md > strong-vibes-protocol.md.sha256)`
    (the `spec-integrity` workflow fails if the committed checksum doesn't match).
 3. After merge, each reference implementation re-syncs its mirror from the new
    canonical file.

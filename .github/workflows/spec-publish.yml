@@ -29,7 +29,7 @@ jobs:
           echo "Verifying protocol/strong-vibes-protocol.md against the committed checksum…"
           if ! shasum -a 256 -c strong-vibes-protocol.md.sha256; then
             echo "::error::Canonical spec changed without updating its checksum."
-            echo "Run:  shasum -a 256 protocol/strong-vibes-protocol.md > protocol/strong-vibes-protocol.md.sha256"
+            echo "Run:  (cd protocol && shasum -a 256 strong-vibes-protocol.md > strong-vibes-protocol.md.sha256)"
             exit 1
           fi
           echo "OK — canonical Strong Vibes Protocol checksum matches."
